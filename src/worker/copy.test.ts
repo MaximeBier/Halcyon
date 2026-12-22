@@ -16,14 +16,17 @@ type Server = Record<string, string> | null;
  */
 function fakeCaches(server: () => Server, redirected = false) {
   const stores = new Map<string, Map<string, Response>>();
+  const asked: [path: string, cache: RequestCache][] = [];
   const storage: CopyStorage = {
     async open(name) {
       const store = stores.get(name) ?? new Map<string, Response>();
       stores.set(name, store);
       return {
-        async addAll(paths: Iterable<RequestInfo | URL>) {
+        async addAll(requests: Iterable<RequestInfo | URL>) {
           const fetched: [string, Response][] = [];
-          for (const path of paths as Iterable<string>) {
+          for (const request of requests as Iterable<Request>) {
+            const path = new URL(request.url).pathname;
+            asked.push([path, request.cache]);
             const body = server()?.[path];
             if (body === undefined) throw new TypeError('Request failed');
             const response = new Response(body);
@@ -49,7 +52,7 @@ function fakeCaches(server: () => Server, redirected = false) {
     keys: async () => [...stores.keys()],
     delete: async (name) => stores.delete(name),
   };
-  return { storage, stores };
+  return { storage, stores, asked };
 }
 
 const get = (path: string, mode: RequestMode = 'cors') => ({
@@ -61,7 +64,7 @@ const open = (path = `${PAGE}?port=4455`) => get(path, 'navigate');
 
 function setup(initial: Server) {
   let server: Server = initial;
-  const { storage, stores } = fakeCaches(() => server);
+  const { storage, stores, asked } = fakeCaches(() => server);
   const fetch = vi.fn(async (request: Request): Promise<Response> => {
     if (server === null) throw new TypeError('Failed to fetch');
     const body = server[new URL(request.url).pathname];
@@ -69,7 +72,7 @@ function setup(initial: Server) {
   });
   const worker = (version: string, files: readonly string[] = FILES, page = PAGE) =>
     createCopy({ page, files, version, origin: ORIGIN, caches: storage, fetch });
-  return { worker, fetch, stores, serve: (next: Server) => (server = next) };
+  return { worker, fetch, stores, asked, serve: (next: Server) => (server = next) };
 }
 
 const release = (n: number) => ({
@@ -212,6 +215,18 @@ describe('createCopy, replacing a copy', () => {
     expect([...stores.keys()]).toEqual([`halcyon:${PAGE}:1`]);
     serve(null);
     expect(await text(current.respond(open()))).toBe('page 1');
+  });
+
+  it('copies the page past the browser cache, which may hold the previous one', async () => {
+    const { worker, asked } = setup(release(1));
+    await worker('1').install();
+
+    expect(Object.fromEntries(asked)).toEqual({
+      [PAGE]: 'reload',
+      '/favicon.svg': 'reload',
+      // Its name changes with its content: whatever is cached is right.
+      '/assets/overlay-1.js': 'default',
+    });
   });
 
   it('refuses a page the server only reaches through a redirect', async () => {

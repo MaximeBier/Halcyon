@@ -64,6 +64,15 @@ export function createCopy(options: CopyOptions): Copy {
   const prefix = `halcyon:${page}:`;
   const name = prefix + options.version;
 
+  /**
+   * Past the browser's own cache for anything whose name does not follow its
+   * content. The image forbids that cache for those files, but the offline
+   * archive goes behind any server: yesterday's page filed among today's
+   * scripts makes a copy that opens on nothing.
+   */
+  const fresh = (path: string) =>
+    new Request(options.origin + path, path.startsWith('/assets/') ? {} : { cache: 'reload' });
+
   const kept = async (path: string) => (await caches.open(name)).match(path, { ignoreVary: true });
 
   async function networkFirst(request: Request, path: string): Promise<Response> {
@@ -76,9 +85,10 @@ export function createCopy(options: CopyOptions): Copy {
       }),
     ]);
     clearTimeout(timer);
-    // A server error is a proxy with nothing behind it, a container being
-    // replaced: no version of the page, so no reason to prefer it to the copy.
-    // Everything else goes through as it came. A redirect reads as status 0.
+    // A server error is a proxy that cannot reach what it fronts: no version of
+    // the page, so no reason to prefer it to the copy. Everything else goes
+    // through as it came, a 404 included: an address that was given up has to
+    // be seen to be. A redirect reads as status 0.
     if (answer && answer.status < 500) return answer;
     // Without a copy (the browser may evict one), the network's own answer or
     // its own failure, however late: the page as it was before copies existed.
@@ -90,7 +100,7 @@ export function createCopy(options: CopyOptions): Copy {
       try {
         const cache = await caches.open(name);
         // All or nothing by contract: one file missing and nothing is written.
-        await cache.addAll([page, ...files]);
+        await cache.addAll([page, ...files].map(fresh));
         // A server that rewrites `/capture.html` into `/capture` hands back a
         // redirected response, which browsers refuse as the answer to a
         // navigation: that copy would break the page it exists to save.
