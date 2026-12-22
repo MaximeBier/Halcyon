@@ -5,8 +5,9 @@ import { createRescue, RESCUE_LINE, RETRY_MS, SILENCE_MS } from './rescue';
 function setup(names: readonly string[] | null = ['Keys overlay']) {
   const scan = vi.fn(async () => names);
   const reload = vi.fn(async (list: readonly string[]) => list.length);
+  const reachable = vi.fn(async () => true);
   const note = vi.fn();
-  const rescue = createRescue({ scan, reload, note });
+  const rescue = createRescue({ scan, reachable, reload, note });
   /** Someone typing: something reaches the page every second. */
   const type = async (from: number, to: number) => {
     for (let now = from; now <= to; now += 1000) {
@@ -14,7 +15,7 @@ function setup(names: readonly string[] | null = ['Keys overlay']) {
       await settle();
     }
   };
-  return { rescue, scan, reload, note, type };
+  return { rescue, scan, reachable, reload, note, type };
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -79,6 +80,51 @@ describe('createRescue', () => {
     await settle();
     expect(reload).not.toHaveBeenCalled();
     expect(note).not.toHaveBeenCalled();
+  });
+
+  it('leaves the sources alone without a server, and reloads them once it is back', async () => {
+    const { rescue, reachable, reload, note, type } = setup();
+    reachable.mockResolvedValue(false);
+    rescue.connected(0);
+    await type(1000, 5 * RETRY_MS);
+    expect(reload).not.toHaveBeenCalled();
+    expect(note).not.toHaveBeenCalled();
+
+    reachable.mockResolvedValue(true);
+    await type(5 * RETRY_MS + 1000, 6 * RETRY_MS);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(note).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs one try at a time, however long the server takes', async () => {
+    const { rescue, reachable, reload, type } = setup();
+    let answer!: (value: boolean) => void;
+    reachable.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    rescue.connected(0);
+    await type(1000, 4 * RETRY_MS);
+    expect(reachable).toHaveBeenCalledTimes(1);
+
+    answer(true);
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a source ten seconds from the scene change that starts it', async () => {
+    const { rescue, scan, reachable, reload, type } = setup();
+    rescue.connected(0);
+    await type(1000, 8000);
+    rescue.sceneChanged(8000);
+    await type(9000, 17_000);
+    expect(scan).not.toHaveBeenCalled();
+
+    // The same while a try is under way.
+    let answer!: (value: boolean) => void;
+    reachable.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await type(18_000, 18_000);
+    rescue.sceneChanged(18_500);
+    answer(true);
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('does not take the hours the PC slept for a silent overlay', async () => {

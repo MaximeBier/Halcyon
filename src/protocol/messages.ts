@@ -274,6 +274,14 @@ export function foreignVersion(payload: unknown): number | null {
 }
 
 /**
+ * Whether a message is an overlay in OBS saying it is there. One open in a
+ * browser tab says nothing of the source in OBS.
+ */
+export function overlayInObs(message: OverlayMessage): boolean {
+  return (message.t === 'hello' || message.t === 'beat') && !message.browser;
+}
+
+/**
  * Whether a message we cannot read is still an overlay in OBS saying it is
  * there. `t` and `browser` have meant the same since they exist, and a wrong
  * guess costs little: this only tells a live source from a stuck one.

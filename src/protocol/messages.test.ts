@@ -4,6 +4,7 @@ import {
   envelope,
   foreignOverlayInObs,
   foreignVersion,
+  overlayInObs,
   parseMessage,
   PROTOCOL_VERSION,
 } from './messages';
@@ -344,6 +345,19 @@ describe('naming a version we cannot read', () => {
     // An overlay left open across a deployment is the common case, and it is
     // behind, not ahead. Only answering for the future would miss it.
     expect(foreignVersion({ heOverlay: { v: 0, t: 'hello' } })).toBe(0);
+  });
+});
+
+describe('overlayInObs', () => {
+  const v = PROTOCOL_VERSION;
+  const said = { v, id: 'a', missingFonts: [] } as const;
+
+  it('is an overlay in OBS saying it is there, and nothing else', () => {
+    expect(overlayInObs({ ...said, t: 'hello', browser: false })).toBe(true);
+    expect(overlayInObs({ ...said, t: 'beat', browser: false })).toBe(true);
+    expect(overlayInObs({ ...said, t: 'beat', browser: true })).toBe(false);
+    expect(overlayInObs({ v, t: 'bye', id: 'a' })).toBe(false);
+    expect(overlayInObs({ v, t: 'frame', from: 'capture-x', k: [] })).toBe(false);
   });
 });
 

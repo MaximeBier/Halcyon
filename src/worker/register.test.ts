@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { keepCopy } from './register';
+import { keepCopy, serverAnswers } from './register';
 
 function container(registration: object | Error) {
   const register = vi.fn(async (_url: string | URL, _options?: RegistrationOptions) => {
@@ -41,5 +41,28 @@ describe('keepCopy', () => {
     await expect(
       keepCopy('/overlay.html', container({ active: {}, update })),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('serverAnswers', () => {
+  const host = (registration: object | undefined, onLine: boolean) => ({
+    onLine,
+    serviceWorker: {
+      getRegistration: vi.fn(async () => registration as ServiceWorkerRegistration | undefined),
+    },
+  });
+
+  it('believes the server, not what the PC thinks of its network', async () => {
+    const update = vi.fn(async () => {});
+    expect(await serverAnswers('/capture.html', host({ active: {}, update }, false))).toBe(true);
+    update.mockRejectedValueOnce(new TypeError('Failed to update'));
+    expect(await serverAnswers('/capture.html', host({ active: {}, update }, true))).toBe(false);
+  });
+
+  it('falls back on the network state where there is no worker to ask', async () => {
+    for (const onLine of [true, false]) {
+      expect(await serverAnswers('/capture.html', host(undefined, onLine))).toBe(onLine);
+      expect(await serverAnswers('/capture.html', { onLine })).toBe(onLine);
+    }
   });
 });

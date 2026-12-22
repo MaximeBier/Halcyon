@@ -25,6 +25,8 @@
   import { createOverlayRegistry } from './overlays';
   import { createConfigBroadcaster } from './broadcast';
   import { newPageId } from '../protocol/identity';
+  import { overlayInObs } from '../protocol/messages';
+  import { serverAnswers } from '../worker/register';
   import { createArmingGate, learnedByStopPress, learnKeys } from './learn';
   import { keysOutside, pickedFromList, removeKey, removeKeys, surfaceOf } from './layout';
   import { loadLayoutMap, resolveLayout, type LayoutMapLike } from '../keyboard/labels';
@@ -522,8 +524,11 @@
     return found;
   }
 
-  const pressReload = (names: readonly string[]) =>
-    reloadSources((type, data) => obs.request(type, data), names);
+  async function pressReload(names: readonly string[]): Promise<number> {
+    const reloaded = await reloadSources((type, data) => obs.request(type, data), names);
+    if (reloaded > 0) rescue.reloaded(performance.now());
+    return reloaded;
+  }
 
   /**
    * Overlays left on nothing by an OBS that started before the internet did.
@@ -532,6 +537,7 @@
    */
   const rescue = createRescue({
     scan: async () => (await scanObsSources())?.map((source) => source.name) ?? null,
+    reachable: () => serverAnswers('/capture.html'),
     reload: pressReload,
     note: (message) => note('user', message),
   });
@@ -546,7 +552,6 @@
     await scanObsSources();
     const found = sources ?? [];
     const reloaded = await pressReload(found.map((s) => s.name));
-    if (reloaded > 0) rescue.reloaded(performance.now());
     note('user', reloadLog(reloaded, found.length));
     return reloaded;
   }
@@ -560,6 +565,9 @@
       eventSubscriptions: EVENT_GENERAL | EVENT_SCENES | EVENT_TRANSITIONS,
       onEvent: (type, data) => {
         sceneFollower.onEvent(type, data);
+        if (type === 'SceneTransitionStarted' || type === 'CurrentProgramSceneChanged') {
+          rescue.sceneChanged(performance.now());
+        }
         rescue.check(performance.now());
       },
       onStatus: (s) => {
@@ -620,9 +628,7 @@
         // closed, crashed, tab discarded — leaves the overlay free to fall
         // back to rest instead of drawing a dead page's last key on air.
         if (message.t === 'beat') session.pulse(performance.now());
-        if ((message.t === 'hello' || message.t === 'beat') && !message.browser) {
-          rescue.heard(performance.now());
-        }
+        if (overlayInObs(message)) rescue.heard(performance.now());
         rescue.check(performance.now());
         refreshOverlays();
       },

@@ -2,6 +2,29 @@
 export type CopiedPage = '/capture.html' | '/overlay.html';
 
 /**
+ * Whether our server answers right now, for whoever is about to make OBS
+ * depend on it.
+ *
+ * Asked by looking for a newer worker, the one request a page can make here:
+ * its policy allows no other to our origin, on purpose. `navigator.onLine` is
+ * the fallback alone. It stays true behind a phone that has no signal, or a
+ * virtual network card, which is exactly when the question matters.
+ */
+export async function serverAnswers(
+  page: CopiedPage,
+  host: Pick<Navigator, 'onLine'> & {
+    serviceWorker?: Pick<ServiceWorkerContainer, 'getRegistration'>;
+  } = navigator,
+): Promise<boolean> {
+  const registration = await host.serviceWorker?.getRegistration(page).catch(() => undefined);
+  if (!registration?.active) return host.onLine;
+  return registration.update().then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
  * Keeps a copy of this page on the PC, for the next start without internet.
  *
  * The scope is the page itself: a worker over the whole origin would sit in

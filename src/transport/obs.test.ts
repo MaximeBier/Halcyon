@@ -431,6 +431,7 @@ describe('an overlay speaking a protocol we cannot read', () => {
   function setupWithVersions(password = '') {
     const sockets: FakeSocket[] = [];
     const versions: number[] = [];
+    const inObs: boolean[] = [];
     const messages: OverlayMessage[] = [];
 
     const client = createObsClient({
@@ -438,7 +439,10 @@ describe('an overlay speaking a protocol we cannot read', () => {
       password,
       onStatus: () => {},
       onMessage: (m) => messages.push(m),
-      onForeignVersion: (v) => versions.push(v),
+      onForeignVersion: (v, fromObs) => {
+        versions.push(v);
+        inObs.push(fromObs);
+      },
       socketFactory: () => {
         const socket = new FakeSocket();
         sockets.push(socket);
@@ -450,7 +454,7 @@ describe('an overlay speaking a protocol we cannot read', () => {
     client.connect();
     socket().receive(HELLO_NO_AUTH);
     socket().receive({ op: 2, d: { negotiatedRpcVersion: 1 } });
-    return { client, socket, versions, messages };
+    return { client, socket, versions, inObs, messages };
   }
 
   const event = (eventData: unknown) => ({
@@ -469,6 +473,15 @@ describe('an overlay speaking a protocol we cannot read', () => {
 
     expect(versions).toEqual([6]);
     expect(messages).toEqual([]);
+  });
+
+  it('tells an overlay in OBS from one in a browser tab', () => {
+    const { socket, inObs } = setupWithVersions();
+    for (const browser of [false, true]) {
+      socket().receive(event({ heOverlay: { v: 6, t: 'beat', id: 'a', browser } }));
+    }
+
+    expect(inObs).toEqual([true, false]);
   });
 
   it('stays quiet about a message it could read', () => {
