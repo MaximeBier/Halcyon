@@ -85,6 +85,11 @@ chrome.exe --app=https://halcyon.wardensquad.fr/capture.html
 
 `--app` opens it as a plain window, without tabs or an address bar.
 
+**It also starts without internet.** Once the page and the OBS source have each
+been opened online, your PC keeps a copy of both: if the connection comes up
+later than Windows does, the copies open and your keys show all the same. The
+next opening with internet brings the latest version.
+
 ## Does anything leave my machine?
 
 **No.** Your keystrokes and your OBS password never reach us. The site sends you

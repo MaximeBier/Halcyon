@@ -2,6 +2,7 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { isOrdinaryBrowser } from './host';
 import { applyChromeTokens } from './chrome-tokens';
+import { keepCopy } from '../worker/register';
 
 // The single face the key labels are drawn in. The interface faces stay out:
 // this bundle is what OBS keeps loaded for the whole stream (spec §5.1).
@@ -18,3 +19,7 @@ const decorated = isOrdinaryBrowser(window);
 if (decorated) applyChromeTokens(document.documentElement);
 
 mount(App, { target: document.getElementById('app')!, props: { decorated } });
+
+// After the page is up, which owes nothing to its copy. Not from the dev
+// server: it builds no worker, and a copy would outlive the code being edited.
+if (import.meta.env.PROD) void keepCopy('/overlay.html');
