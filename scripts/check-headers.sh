@@ -37,7 +37,7 @@ else
   fail "the CSP does not allow ws://localhost:* — the OBS connection would be blocked"
 fi
 
-# The app issues no HTTP request of its own once loaded: its only network flow
+# A page issues no HTTP request of its own once loaded: its only network flow
 # is the loopback WebSocket. Leaving 'self' in connect-src would hand any script
 # that manages to run in the page a POST channel to our origin — where a request
 # body appears in no access log. Adding a fetch() later must be a decision, not
@@ -84,6 +84,28 @@ for page in index.html capture.html; do
     fail "${page} is not served"
   fi
 done
+
+# The service worker is held to the policy served with its own script. Under
+# the pages' one it cannot fetch what it copies: it never installs, and every
+# page goes on working — until the day there is no internet.
+worker=$(curl -sSI "${BASE}/sw.js")
+if ! grep -qiE '^HTTP/[0-9.]+ 200' <<<"$worker"; then
+  fail "sw.js is not served"
+elif [ "$(grep -ci '^content-security-policy:' <<<"$worker")" -ne 1 ]; then
+  fail "sw.js must carry exactly one CSP — two intersect, and the copy is never made"
+elif ! grep -qi "^content-security-policy:.*default-src 'self'" <<<"$worker" ||
+  grep -qi '^content-security-policy:.*connect-src' <<<"$worker"; then
+  fail "the CSP of sw.js does not let it fetch the files it copies"
+else
+  ok "sw.js may fetch the files it copies"
+fi
+
+# Browsers compare this file with the one they hold to find out about a release.
+if grep -qi '^cache-control:.*no-cache' <<<"$worker"; then
+  ok "sw.js is revalidated"
+else
+  fail "sw.js would be cached — copies would lag behind releases"
+fi
 
 asset=$(curl -sS "${BASE}/overlay.html" | grep -oE '/assets/[^"]+\.js' | head -1)
 if [ -z "$asset" ]; then

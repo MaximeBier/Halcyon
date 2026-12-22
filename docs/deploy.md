@@ -128,6 +128,32 @@ The application works regardless — the policy defends it, it does not run it.
 This is worth knowing rather than worth fixing: an archive cannot carry headers,
 and the image already covers the case where they matter.
 
+## Starting without internet
+
+The capture page and the overlay each keep a copy of themselves on the PC, made
+by a service worker (`/sw.js`): one in Chrome, one in the browser inside OBS.
+The network always comes first; the copy opens when it fails, answers with a
+server error, or says nothing for three seconds. A release therefore needs
+nothing special: the next opening with internet shows it and renews the copy.
+
+- **A redirect or a page announcing a move goes through**, copy or not. Without
+  internet, a PC still opens the copy it has.
+- **`/sw.js` must stay reachable without a redirect.** Otherwise copies are never
+  renewed. The server also has to answer `/capture.html` and `/overlay.html`
+  under those names: one that redirects them to `/capture` gets no copy at all,
+  and the pages simply work as they would without one.
+- **Browsers only allow it over HTTPS or on `localhost`.** Served from
+  `http://<lan-ip>:8080`, the pages work and keep no copy.
+
+To try it on a build, with the image's own headers:
+
+```bash
+npm run build
+npm run preview
+```
+
+Open `http://localhost:8917/capture.html`, stop the server, open it again.
+
 ## What the image serves, and why
 
 | Header | Reason |
@@ -136,6 +162,7 @@ and the image already covers the case where they matter.
 | `style-src 'unsafe-inline'` | `overlay.html` carries its transparent background in a `<style>` tag, which must apply before the module loads |
 | `Permissions-Policy: hid=(self), …` | WebHID is gated by this policy. Omitting the header would leave the permissive default, but writing it closes the other sensors and records that `hid` is a hard dependency |
 | `Cache-Control: no-cache` on the pages | the CEF inside OBS keeps a persistent disk cache. A source stuck on a stale version keeps working, which makes it hard to even suspect |
+| `Content-Security-Policy: default-src 'self'` on `/sw.js` alone | a service worker obeys the policy served with its own script, and this one fetches the files it copies. The pages' policy still denies them our origin |
 | `Cache-Control: …, immutable` on `/assets/` | Vite hashes those filenames, so the name changes with the content |
 
 `scripts/check-headers.sh` is the executable version of this table. It runs the

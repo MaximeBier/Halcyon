@@ -19,10 +19,11 @@ RUN npm run build
 # The tag documents the version; the digest fixes it, since a tag is reassignable.
 FROM nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
 
-# The fragment goes to snippets/ rather than conf.d/: everything under conf.d
-# is included automatically at the `http` level, whereas we need to include it
+# The fragments go to snippets/ rather than conf.d/: everything under conf.d
+# is included automatically at the `http` level, whereas we need to include them
 # location by location.
 COPY docker/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY docker/service-worker-headers.conf /etc/nginx/snippets/service-worker-headers.conf
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # The image is a redistribution too, so it carries the terms it is under.

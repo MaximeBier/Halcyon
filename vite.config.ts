@@ -123,8 +123,46 @@ function listCopiedFiles(): Plugin {
   };
 }
 
+/**
+ * `npm run preview` answers with the headers of the image.
+ *
+ * Read from the very files nginx includes. The service worker lives or dies by
+ * its policy, and the copies it makes keep the headers they came with: tried
+ * under any others, a start without internet proves nothing.
+ */
+function serveImageHeaders(): Plugin {
+  const headersIn = (file: string) =>
+    [
+      ...readFileSync(resolve(import.meta.dirname, 'docker', file), 'utf8').matchAll(
+        /^add_header (\S+) "(.*)" always;$/gm,
+      ),
+    ].map(([, name, value]) => [name!, value!] as const);
+  return {
+    name: 'halcyon:image-headers',
+    configurePreviewServer(server) {
+      const page = headersIn('security-headers.conf');
+      const worker = headersIn('service-worker-headers.conf');
+      server.middlewares.use((request, response, next) => {
+        const path = (request.url ?? '/').split('?')[0]!;
+        for (const [name, value] of path === '/sw.js' ? worker : page) {
+          response.setHeader(name, value);
+        }
+        response.setHeader(
+          'Cache-Control',
+          path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+        );
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [svelte(), svelteTesting(), stampHomePage(), listCopiedFiles()],
+  plugins: [svelte(), svelteTesting(), stampHomePage(), listCopiedFiles(), serveImageHeaders()],
+  // A port of our own, and no other if it is taken: a service worker stays
+  // registered on the origin it came from, and Vite's default port is one that
+  // every other project is previewed on.
+  preview: { port: 8917, strictPort: true },
   define: { __BUILD__: JSON.stringify(BUILD) },
   build: {
     rollupOptions: {
