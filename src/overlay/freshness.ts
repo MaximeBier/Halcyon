@@ -18,6 +18,19 @@ export const BEAT_MS = 2000;
  */
 export const FRAME_TIMEOUT_MS = 3 * BEAT_MS;
 
+/**
+ * Whether this page has skipped a beat, and should answer a capture page's
+ * `here` with one.
+ *
+ * OBS hides a source that is in no scene on air, and Chromium brings the timers
+ * of a hidden page down to one a minute. Messages are not slowed. Without this
+ * the capture takes a hidden overlay for a dead one, and reloads it. Two beats
+ * and not one: an overlay on time has nothing to add to its timer.
+ */
+export function beatMissed(lastBeatAt: number, now: number): boolean {
+  return now - lastBeatAt >= 2 * BEAT_MS;
+}
+
 export interface FrameWatch {
   /** A frame arrived. */
   seen(now: number): void;

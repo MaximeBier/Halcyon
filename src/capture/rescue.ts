@@ -2,11 +2,20 @@
 export const SILENCE_MS = 10_000;
 /** The least time between two reloads: a source needs some of it to load. */
 export const RETRY_MS = 60_000;
+/** How long the overlays get to answer the question asked before a reload. */
+export const ANSWER_MS = 5000;
 
 /** The one line the journal gets, once per outage. */
 export const RESCUE_LINE = 'No overlay answered, so the Halcyon sources in OBS were reloaded.';
 
 export interface RescueOptions {
+  /**
+   * Asks every overlay for a sign of life. One in a scene that is not on air is
+   * hidden, and Chromium slows the timers of a hidden page down to one a
+   * minute: its beat goes missing while it is perfectly well. A message still
+   * reaches it at once.
+   */
+  ask(): void;
   /** The names of our sources in OBS right now, or `null` when OBS gave no answer. */
   scan(): Promise<readonly string[] | null>;
   /**
@@ -53,6 +62,7 @@ export function createRescue(options: RescueOptions): Rescue {
   let outage = { told: false };
   /** A server that never answers can hold a try for longer than a minute. */
   let trying = false;
+  let askedAt = Number.NEGATIVE_INFINITY;
 
   async function rescue() {
     const current = outage;
@@ -94,7 +104,15 @@ export function createRescue(options: RescueOptions): Rescue {
       // and hours of "silence" would reload a source that is perfectly well.
       if (now - lastEvent > SILENCE_MS) quietSince = now;
       lastEvent = now;
-      if (trying || now - quietSince < SILENCE_MS || now - lastReload < RETRY_MS) return;
+      const due = Math.max(quietSince + SILENCE_MS, lastReload + RETRY_MS);
+      if (trying || now < due - ANSWER_MS) return;
+      // Never on silence alone: asked first, before every single try.
+      if (askedAt < due - ANSWER_MS) {
+        askedAt = now;
+        options.ask();
+        return;
+      }
+      if (now < due || now - askedAt < ANSWER_MS) return;
       lastReload = now;
       trying = true;
       void rescue().finally(() => (trying = false));

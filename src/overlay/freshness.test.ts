@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createFrameWatch, BEAT_MS, FRAME_TIMEOUT_MS } from './freshness';
+import { beatMissed, createFrameWatch, BEAT_MS, FRAME_TIMEOUT_MS } from './freshness';
 
 describe('FRAME_TIMEOUT_MS', () => {
   // Pins the relation the two constants used to lack: BEAT_MS lived in
@@ -9,6 +9,15 @@ describe('FRAME_TIMEOUT_MS', () => {
   // silent coupling breaks, instead of the margin quietly shrinking.
   it('is exactly three beats', () => {
     expect(FRAME_TIMEOUT_MS).toBe(3 * BEAT_MS);
+  });
+});
+
+describe('beatMissed', () => {
+  it('stays quiet while the timer keeps its pace, and speaks for a slowed one', () => {
+    // A `here` comes back at once for every beat: answering it would loop.
+    expect(beatMissed(1000, 1005)).toBe(false);
+    expect(beatMissed(1000, 1000 + BEAT_MS)).toBe(false);
+    expect(beatMissed(1000, 1000 + 2 * BEAT_MS)).toBe(true);
   });
 });
 

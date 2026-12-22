@@ -28,6 +28,8 @@ export interface ConfigBroadcaster {
    * nowhere and the journal already carries the line that says OBS did.
    */
   onDisconnected(): void;
+  /** Has every overlay say it is there, the hidden ones included (`rescue.ts`). */
+  ask(): void;
   /** Says this page is leaving. For `pagehide`, the event browsers do fire. */
   leave(): void;
   /**
@@ -160,6 +162,9 @@ export function createConfigBroadcaster(options: {
     onDisconnected() {
       rivals.clear();
       hadRivals = false;
+    },
+    ask() {
+      options.obs.broadcast({ v: PROTOCOL_VERSION, t: 'here', from: options.from });
     },
     leave() {
       options.obs.broadcast({ v: PROTOCOL_VERSION, t: 'gone', from: options.from });

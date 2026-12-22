@@ -3,7 +3,7 @@
   import { createObsClient } from '../transport/obs';
   import { readOverlayParams } from './params';
   import { createRateCounter } from '../protocol/rate';
-  import { createFrameWatch, BEAT_MS } from './freshness';
+  import { beatMissed, createFrameWatch, BEAT_MS } from './freshness';
   import { newPageId } from '../protocol/identity';
   import KeyboardView from '../view/KeyboardView.svelte';
   import BrowserChrome from './BrowserChrome.svelte';
@@ -74,8 +74,8 @@
     },
     onMessage: (message) => {
       // The overlay discards hello, beat and bye, which are its own messages,
-      // and here and gone, which the capture pages exchange among themselves
-      // (spec §6). Presence is never its business.
+      // and gone, which the capture pages exchange among themselves (spec §6).
+      // Of here it keeps one thing: somebody is listening for its beat.
       if (message.t === 'config') {
         config = message.config;
         // Measured on every configuration, and reported at once when the
@@ -99,11 +99,16 @@
         freshness.seen(now);
         frames.tick(now);
         rate = frames.read(now);
+      } else if (message.t === 'here' && beatMissed(lastBeatAt, performance.now())) {
+        beat();
       }
     },
   });
 
+  let lastBeatAt = Number.NEGATIVE_INFINITY;
+
   function beat() {
+    lastBeatAt = performance.now();
     obs.broadcast({
       v: PROTOCOL_VERSION,
       t: 'beat',

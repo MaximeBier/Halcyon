@@ -112,8 +112,9 @@ export type FrameMessage = {
 };
 /**
  * A capture page saying it is still on the bus, sent in answer to an overlay's
- * beat. Meant for the other capture pages, never for the overlay, which drops
- * it like it drops every message about presence.
+ * beat, or when no overlay has been heard for a while. The other capture pages
+ * read it as presence; an overlay reads it as a question, and beats if it has
+ * missed one: hidden in OBS, its own timer comes round once a minute.
  *
  * `config` and `frame` cannot stand in for it: both go out only when something
  * moves, and a page sitting calmly on a finished layout says nothing for hours

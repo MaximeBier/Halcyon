@@ -536,6 +536,7 @@
    * every minute for as long as the connection is out.
    */
   const rescue = createRescue({
+    ask: () => broadcaster.ask(),
     scan: async () => (await scanObsSources())?.map((source) => source.name) ?? null,
     reachable: () => serverAnswers('/capture.html'),
     reload: pressReload,

@@ -170,6 +170,12 @@ describe('createConfigBroadcaster - a second capture page', () => {
   const configsSent = (broadcast: ReturnType<typeof setup>['broadcast']) =>
     broadcast.mock.calls.filter(([m]) => m.t === 'config').length;
 
+  it('asks the overlays with the message they answer', () => {
+    const { broadcaster, broadcast } = setup();
+    broadcaster.ask();
+    expect(broadcast).toHaveBeenCalledExactlyOnceWith(here('me'));
+  });
+
   it('does not mistake its own broadcast for somebody else', () => {
     const { broadcaster } = setup();
 

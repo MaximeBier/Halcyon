@@ -1,13 +1,14 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { createRescue, RESCUE_LINE, RETRY_MS, SILENCE_MS } from './rescue';
+import { ANSWER_MS, createRescue, RESCUE_LINE, RETRY_MS, SILENCE_MS } from './rescue';
 
 function setup(names: readonly string[] | null = ['Keys overlay']) {
   const scan = vi.fn(async () => names);
   const reload = vi.fn(async (list: readonly string[]) => list.length);
   const reachable = vi.fn(async () => true);
   const note = vi.fn();
-  const rescue = createRescue({ scan, reachable, reload, note });
+  const ask = vi.fn();
+  const rescue = createRescue({ ask, scan, reachable, reload, note });
   /** Someone typing: something reaches the page every second. */
   const type = async (from: number, to: number) => {
     for (let now = from; now <= to; now += 1000) {
@@ -15,7 +16,7 @@ function setup(names: readonly string[] | null = ['Keys overlay']) {
       await settle();
     }
   };
-  return { rescue, scan, reachable, reload, note, type };
+  return { rescue, ask, scan, reachable, reload, note, type };
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -51,6 +52,34 @@ describe('createRescue', () => {
     }
 
     expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('leaves alone a hidden overlay, which beats once a minute but answers when asked', async () => {
+    const { rescue, ask, scan, note, type } = setup();
+    rescue.connected(0);
+    let at = 0;
+    ask.mockImplementation(() => rescue.heard(at));
+    for (at = 1000; at <= 5 * RETRY_MS; at += 1000) await type(at, at);
+
+    expect(ask).toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    expect(note).not.toHaveBeenCalled();
+  });
+
+  it('asks before every try, and leaves time to answer when the keys are far apart', async () => {
+    const { rescue, ask, reload, type } = setup();
+    rescue.connected(0);
+    await type(4000, 4000);
+    // Silent for long enough, but nobody was asked.
+    await type(SILENCE_MS + 1000, SILENCE_MS + 1000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    await type(SILENCE_MS + 1000 + ANSWER_MS, SILENCE_MS + 1000 + ANSWER_MS);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    await type(17_000, 16_000 + RETRY_MS);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it('stops as soon as an overlay answers, and speaks again at the next outage', async () => {
