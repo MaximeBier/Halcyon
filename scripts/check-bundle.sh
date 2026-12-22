@@ -109,5 +109,35 @@ if grep -qF 'base-select' "${sheets[@]}"; then
 fi
 ok   "the capture controls stylesheet stays out of the overlay bundle"
 
+# The copy each page keeps on the PC for a start without internet. What is
+# missing from its list shows on one day only, the day there is no network, so
+# the list is held against what the built pages really ask for.
+[ -f dist/sw.js ] || fail "dist/sw.js is missing — no page can keep a copy"
+if grep -qE '__HALCYON_COPY__|^import|;import' dist/sw.js; then
+  fail "sw.js was not finished: a placeholder or an import is left in it"
+fi
+
+copied() {
+  grep -oE "\"/$1\.html\":\[[^]]*\]" dist/sw.js
+}
+for page in capture overlay; do
+  list=$(copied "$page") || fail "sw.js lists nothing for $page.html"
+  mapfile -t wanted < <(
+    {
+      grep -oE '(src|href)="/[^"]+"' "dist/$page.html" | sed -E 's/.*"(.*)"/\1/'
+      grep -oE 'href="/assets/[^"]+\.css"' "dist/$page.html" | sed -E 's/.*"\/(.*)"/dist\/\1/' |
+        xargs grep -ohE '/assets/[^)"'"'"']+\.woff2'
+    } | sort -u
+  )
+  for path in "${wanted[@]}"; do
+    [[ "$list" == *"\"$path\""* ]] || fail "$page.html loads $path and its copy leaves it out"
+  done
+  ok "the copy of $page.html holds the ${#wanted[@]} files it names"
+done
+if copied overlay | grep -qE 'capture-|plex|/logo/'; then
+  fail "the overlay's copy carries files of the capture page"
+fi
+ok   "the overlay's copy carries nothing of the capture page"
+
 echo
 echo "Overlay bundle is clean."

@@ -3,8 +3,11 @@
 import { defineConfig, type Plugin } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { CopyManifest } from './src/worker/copy.ts';
+import { loadedBy } from './src/worker/manifest.ts';
 
 /**
  * What the diagnostics panel calls itself (spec §11).
@@ -55,8 +58,73 @@ function stampHomePage(): Plugin {
   };
 }
 
+/** The pages kept on the PC for a start without internet. The home page is not one. */
+const COPIED_PAGES = ['/capture.html', '/overlay.html'];
+
+/** Files that can name another one. The rest is fonts and images. */
+const TEXT = /\.(html|js|css|svg|webmanifest)$/;
+
+/**
+ * Tells the service worker what each page loads (`src/worker/copy.ts`).
+ *
+ * After every other plugin, once the hashed names are final and the pages
+ * written: the list is read off what is about to be served, public files
+ * included, never kept by hand.
+ */
+function listCopiedFiles(): Plugin {
+  let publicDir = '';
+  return {
+    name: 'halcyon:copied-files',
+    enforce: 'post',
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const worker = bundle['sw.js'];
+        if (worker?.type !== 'chunk') return this.error('the service worker was not built');
+        // Registered as a classic script, where an `import` is a syntax error
+        // that no page would ever report.
+        if (worker.imports.length > 0) return this.error('sw.js must stand alone');
+
+        const contents = new Map<string, string | Uint8Array>();
+        for (const entry of readdirSync(publicDir, { recursive: true, withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          const file = resolve(entry.parentPath, entry.name);
+          contents.set(file.slice(publicDir.length).replaceAll('\\', '/'), readFileSync(file));
+        }
+        for (const [name, output] of Object.entries(bundle)) {
+          if (output === worker) continue;
+          contents.set(`/${name}`, output.type === 'chunk' ? output.code : output.source);
+        }
+        const texts = new Map(
+          [...contents].map(([path, content]) => [
+            path,
+            TEXT.test(path) ? Buffer.from(content).toString('utf8') : null,
+          ]),
+        );
+
+        const files: CopyManifest['files'] = {};
+        // The worker's code is part of the version: a fix to it alone must not
+        // write over the copy the worker it replaces is still serving.
+        const hash = createHash('sha256').update(worker.code);
+        for (const page of COPIED_PAGES) {
+          if (!contents.has(page)) return this.error(`${page} was not built`);
+          files[page] = loadedBy(page, texts);
+          for (const path of [page, ...files[page]]) hash.update(path).update(contents.get(path)!);
+        }
+        const manifest: CopyManifest = { version: hash.digest('hex').slice(0, 16), files };
+        const code = worker.code.replaceAll('__HALCYON_COPY__', () => JSON.stringify(manifest));
+        if (code === worker.code) return this.error('sw.js has no list to fill in');
+        worker.code = code;
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [svelte(), svelteTesting(), stampHomePage()],
+  plugins: [svelte(), svelteTesting(), stampHomePage(), listCopiedFiles()],
   define: { __BUILD__: JSON.stringify(BUILD) },
   build: {
     rollupOptions: {
@@ -69,8 +137,13 @@ export default defineConfig({
         homeFr: resolve(import.meta.dirname, 'fr/index.html'),
         capture: resolve(import.meta.dirname, 'capture.html'),
         overlay: resolve(import.meta.dirname, 'overlay.html'),
+        sw: resolve(import.meta.dirname, 'src/worker/sw.ts'),
       },
       output: {
+        // At the root and under a fixed name: a worker can only answer for
+        // what sits at or below its own path, and browsers look for its next
+        // version at the address of the last one.
+        entryFileNames: ({ name }) => (name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
         // Rollup names a shared chunk after one of the modules inside it, and
         // that name is chosen by the bundler, not by meaning: importing a
         // stylesheet from both entry points was enough to make the 47 kB
