@@ -272,3 +272,14 @@ export function foreignVersion(payload: unknown): number | null {
   const { v } = inner as { v?: unknown };
   return typeof v === 'number' && v !== PROTOCOL_VERSION ? v : null;
 }
+
+/**
+ * Whether a message we cannot read is still an overlay in OBS saying it is
+ * there. `t` and `browser` have meant the same since they exist, and a wrong
+ * guess costs little: this only tells a live source from a stuck one.
+ */
+export function foreignOverlayInObs(payload: unknown): boolean {
+  if (foreignVersion(payload) === null) return false;
+  const { t, browser } = (payload as { heOverlay: { t?: unknown; browser?: unknown } }).heOverlay;
+  return (t === 'hello' || t === 'beat') && browser === false;
+}

@@ -56,6 +56,7 @@
     type JournalEntry,
   } from './journal';
   import { createStreamProbe, type StreamReading } from './probe';
+  import { createRescue } from './rescue';
   import {
     completesSetup,
     handsOverToEditor,
@@ -505,17 +506,35 @@
   // only reaches it from callbacks that cannot run before `connect()`.
   let sceneFollower: SceneFollower;
 
-  /** `scanSources` on this page's origin: a dev tab never touches production sources. */
-  async function scanObsSources() {
+  /**
+   * `scanSources` on this page's origin: a dev tab never touches production
+   * sources. `null` when OBS gave no answer, or is no longer the one asked.
+   */
+  async function scanObsSources(): Promise<HalcyonSource[] | null> {
     // The scan is a dozen sequential requests; OBS can go away, or the client
     // be rebuilt on a new password, before the last one answers. A result
     // from a connection that no longer exists must not land in the row that
     // says what OBS has *now*.
     const client = obs;
     const found = await scanSources((type, data) => client.request(type, data), location.origin);
-    if (client !== obs || client.status !== 'identified') return;
+    if (client !== obs || client.status !== 'identified') return null;
     sources = found;
+    return found;
   }
+
+  const pressReload = (names: readonly string[]) =>
+    reloadSources((type, data) => obs.request(type, data), names);
+
+  /**
+   * Overlays left on nothing by an OBS that started before the internet did.
+   * Its own journal line, once per outage: not `reloadLog`, which would repeat
+   * every minute for as long as the connection is out.
+   */
+  const rescue = createRescue({
+    scan: async () => (await scanObsSources())?.map((source) => source.name) ?? null,
+    reload: pressReload,
+    note: (message) => note('user', message),
+  });
 
   /** Shared by the OBS popover, Diagnostics, and the foreign-protocol path. */
   async function reloadObsSources(): Promise<number> {
@@ -526,10 +545,8 @@
     // nothing then and the session never retries.
     await scanObsSources();
     const found = sources ?? [];
-    const reloaded = await reloadSources(
-      (type, data) => obs.request(type, data),
-      found.map((s) => s.name),
-    );
+    const reloaded = await pressReload(found.map((s) => s.name));
+    if (reloaded > 0) rescue.reloaded(performance.now());
     note('user', reloadLog(reloaded, found.length));
     return reloaded;
   }
@@ -541,18 +558,23 @@
       // Scenes for the late signal, Transitions for the early one: the profile
       // has to change with the first frame of the fade, not the last (spec §17.1).
       eventSubscriptions: EVENT_GENERAL | EVENT_SCENES | EVENT_TRANSITIONS,
-      onEvent: (type, data) => sceneFollower.onEvent(type, data),
+      onEvent: (type, data) => {
+        sceneFollower.onEvent(type, data);
+        rescue.check(performance.now());
+      },
       onStatus: (s) => {
         obsStatus = s;
         note('user', obsLine(s));
         // Nothing left while the socket was down, and an overlay on the other
         // side may have been waiting the whole time.
         if (s === 'identified') {
+          rescue.connected(performance.now());
           broadcaster.onIdentified();
           void sceneFollower.refresh();
           void scanObsSources();
         }
         if (s !== 'identified') {
+          rescue.disconnected();
           sceneFollower.disconnected();
           sources = null;
           // Nobody is reachable through a dead socket, and expiry is only
@@ -565,7 +587,9 @@
           otherCapture = false;
         }
       },
-      onForeignVersion: (version) => {
+      onForeignVersion: (version, inObs) => {
+        // Alive, whatever it speaks: what follows is its cure, not the rescue.
+        if (inObs) rescue.heard(performance.now());
         // Almost always an overlay left open across a deployment. Since
         // 2026-09-15 the page reloads the sources itself, once: OBS can be
         // told to, and asking someone to do it by hand was the one step of
@@ -596,6 +620,10 @@
         // closed, crashed, tab discarded — leaves the overlay free to fall
         // back to rest instead of drawing a dead page's last key on air.
         if (message.t === 'beat') session.pulse(performance.now());
+        if ((message.t === 'hello' || message.t === 'beat') && !message.browser) {
+          rescue.heard(performance.now());
+        }
+        rescue.check(performance.now());
         refreshOverlays();
       },
     });
@@ -985,6 +1013,7 @@
       }
       streamProbe.observe(timestamp);
       session.handleReport(data, timestamp);
+      rescue.check(performance.now());
     },
     onStatus: (status, name) => {
       // Read before the assignment below overwrites it: only a keyboard that

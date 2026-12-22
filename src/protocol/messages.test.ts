@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { envelope, foreignVersion, parseMessage, PROTOCOL_VERSION } from './messages';
+import {
+  envelope,
+  foreignOverlayInObs,
+  foreignVersion,
+  parseMessage,
+  PROTOCOL_VERSION,
+} from './messages';
 import { resolve } from '../config/resolve';
 import { defaultConfig } from '../config/schema';
 import { MAX_TRAVEL } from '../keyboard/analog-report';
@@ -338,5 +344,28 @@ describe('naming a version we cannot read', () => {
     // An overlay left open across a deployment is the common case, and it is
     // behind, not ahead. Only answering for the future would miss it.
     expect(foreignVersion({ heOverlay: { v: 0, t: 'hello' } })).toBe(0);
+  });
+});
+
+describe('telling a live overlay in OBS from its version', () => {
+  const old = (message: object) => ({ heOverlay: { v: PROTOCOL_VERSION - 1, ...message } });
+
+  it('takes a hello or a beat sent from OBS', () => {
+    expect(foreignOverlayInObs(old({ t: 'hello', browser: false }))).toBe(true);
+    expect(foreignOverlayInObs(old({ t: 'beat', browser: false }))).toBe(true);
+  });
+
+  it('refuses a browser tab, a departure, and another capture page', () => {
+    expect(foreignOverlayInObs(old({ t: 'beat', browser: true }))).toBe(false);
+    expect(foreignOverlayInObs(old({ t: 'bye' }))).toBe(false);
+    expect(foreignOverlayInObs(old({ t: 'frame', from: 'capture-x' }))).toBe(false);
+  });
+
+  it('says nothing of a message that is not foreign, or not ours', () => {
+    expect(
+      foreignOverlayInObs({ heOverlay: { v: PROTOCOL_VERSION, t: 'beat', browser: false } }),
+    ).toBe(false);
+    expect(foreignOverlayInObs({ other: { v: 1, t: 'beat', browser: false } })).toBe(false);
+    expect(foreignOverlayInObs(null)).toBe(false);
   });
 });

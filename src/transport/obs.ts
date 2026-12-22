@@ -1,5 +1,11 @@
 import { computeAuth } from './auth';
-import { foreignVersion, envelope, parseMessage, type OverlayMessage } from '../protocol/messages';
+import {
+  envelope,
+  foreignOverlayInObs,
+  foreignVersion,
+  parseMessage,
+  type OverlayMessage,
+} from '../protocol/messages';
 
 /**
  * `unreachable` and `disconnected` are both failures, and deliberately not the
@@ -75,8 +81,10 @@ export interface ObsClientOptions {
   /**
    * An overlay on a protocol version we cannot read — almost always one
    * left open across a deployment. Diagnosis only; nothing is processed.
+   * `inObs`: it is an overlay in OBS giving a sign of life, not a browser tab
+   * nor another capture page.
    */
-  onForeignVersion?(version: number): void;
+  onForeignVersion?(version: number, inObs: boolean): void;
   /**
    * The EventSubscription mask sent at Identify. General alone by default: the
    * overlay pages need nothing but CustomEvent, and every extra bit is traffic
@@ -274,7 +282,9 @@ export function createObsClient(options: ObsClientOptions): ObsClient {
       // our own envelope, so another application on the same bus stays
       // silent rather than sending someone to reload a page of theirs.
       const version = foreignVersion(payload.d.eventData);
-      if (version !== null) options.onForeignVersion?.(version);
+      if (version !== null) {
+        options.onForeignVersion?.(version, foreignOverlayInObs(payload.d.eventData));
+      }
     }
   }
 
